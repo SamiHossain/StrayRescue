@@ -9,22 +9,31 @@ Rescuers mark a cat as "in progress" or "rescued", and every open map sees the c
 ## Features
 
 - Dark map of Dhaka with a photo pin per reported cat, ring colour by status
-  (red: needs help, yellow: in progress, green: rescued) and a faster pulse for high urgency
+  (red: needs help, yellow: in progress, green: rescued) and a faster pulse for high urgency,
+  explained by a collapsible map legend
 - Story card with a swipeable photo/video carousel, status and urgency badges and live "5m ago" timestamps
 - Report form: use your current location or pick a spot on the map, describe the cat, set urgency,
-  add media URLs or upload photos and videos (up to 50 MB each)
+  add media URLs or upload photos and videos (up to 50 MB each). Large photos are resized in the
+  browser to at most 1600 px on the long side (JPEG, quality 0.82) before upload
 - Start Rescue / Mark as Rescued buttons, and Navigate to Rescue (opens Google Maps directions)
 - Live updates over WebSocket: new reports and status changes appear without refreshing
 - Search bar: jump to a Dhaka area (Banani, Dhanmondi, Mohammadpur, ...) or filter pins by description
 - Pins reload automatically as you pan and zoom the map
-- Abuse protection: per-client rate limits on reports, uploads and flags, and community flags
-  (`POST /cats/{id}/flag`) that hide a report once several people mark it fake or resolved
+- Report as fake / resolved: a button on every story card, with a confirmation step. Once enough
+  different people flag a report (3 by default) it disappears from every open map instantly, and
+  each browser remembers which reports it has already flagged
+- Abuse protection: per-client rate limits on reports, uploads and flags; when a limit is reached
+  the app shows how long to wait
 
 ## Tech stack
 
 - **Backend:** Python, FastAPI, Uvicorn, SQLAlchemy 2, Pydantic 2
 - **Database:** SQLite
 - **Frontend:** a single `index.html` with vanilla JavaScript and Leaflet
+- **Map tiles:** Esri World Dark Gray Canvas (base map plus a separate label layer).
+  Attribution: Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors.
+  If the Esri tiles fail to load, the map switches automatically to OpenStreetMap tiles
+  (&copy; OpenStreetMap contributors) with a dark filter
 
 ## Setup
 
@@ -58,6 +67,10 @@ Then open **http://127.0.0.1:3000** in your browser.
 
 Optional: with the API running, load five demo cats with `python demo_seeder.py`.
 
+### Docker
+
+A `Dockerfile` and `docker-compose.yml` for the API are included, but they are untested.
+
 ## Configuration
 
 All settings are optional environment variables read by the API:
@@ -79,6 +92,7 @@ All settings are optional environment variables read by the API:
 | `POST` | `/cats/report` | Report a new cat |
 | `PATCH` | `/cats/{id}/status` | Change status (`needs_help`, `in_progress`, `rescued`) |
 | `POST` | `/cats/{id}/flag` | Flag a report as `fake` or `resolved` |
+| `GET` | `/cats/report/allowance` | Whether this client may post another report right now |
 | `POST` | `/upload` | Upload a photo or video, returns its URL |
 | `GET` | `/health` | Health check |
 | `WS` | `/ws/live` | Live feed of new, updated and removed reports |

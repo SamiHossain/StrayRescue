@@ -350,7 +350,8 @@ def flag_cat(cat_id: str, flag: FlagCreate, background_tasks: BackgroundTasks, d
     if hidden:
         logger.info("Cat %s hidden after %d flag(s)", cat_id, count)
         background_tasks.add_task(manager.broadcast, {"type": "cat_removed", "id": cat_id})
-    return {"cat_id": cat_id, "reason": flag.reason, "flags": count, "hidden": hidden}
+    return {"cat_id": cat_id, "reason": flag.reason, "flags": count, "threshold": FLAG_HIDE_THRESHOLD,
+            "hidden": hidden}
 
 
 @app.get("/cats/nearby")

@@ -28,9 +28,29 @@
         }
 
         /* Hide default Leaflet controls to look more native */
-        .leaflet-control-zoom,
-        .leaflet-control-attribution {
+        .leaflet-control-zoom {
             display: none !important;
+        }
+
+        /* Tile attribution (required by the tile providers), styled for the dark map */
+        .leaflet-control-attribution.leaflet-control {
+            background: rgba(0, 0, 0, 0.55);
+            color: #9a9aa0;
+            font-size: 10px;
+            line-height: 1.4;
+            padding: 1px 6px;
+            border-top-left-radius: 6px;
+            max-width: 60vw;
+        }
+
+        .leaflet-control-attribution a {
+            color: #c7c7cc;
+        }
+
+        /* OpenStreetMap fallback: darken the light tiles. Only the tile pane is filtered,
+           so markers, the report pin and popups keep their real colours. */
+        .osm-fallback .leaflet-tile-pane {
+            filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
         }
 
         /* Floating UI: Search Bar */
@@ -893,6 +913,175 @@
             background: #3a0d0b;
             border-color: #ff3b30;
         }
+
+        /* Map legend (bottom-left, collapsible) */
+        .map-legend {
+            position: absolute;
+            left: 12px;
+            bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+            z-index: 1000;
+            max-width: 210px;
+            background: rgba(0, 0, 0, 0.62);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 14px;
+            color: #fff;
+            font-size: 12px;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+        }
+
+        .legend-toggle {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            padding: 7px 12px;
+            background: none;
+            border: none;
+            color: inherit;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+            border-radius: 14px;
+        }
+
+        .legend-toggle:focus-visible {
+            outline: 2px solid #0a84ff;
+            outline-offset: -2px;
+        }
+
+        .legend-toggle .legend-chevron {
+            margin-left: auto;
+            transition: transform 0.2s;
+        }
+
+        .legend-toggle[aria-expanded="true"] .legend-chevron {
+            transform: rotate(180deg);
+        }
+
+        .legend-body {
+            padding: 0 12px 10px;
+        }
+
+        .legend-body[hidden] {
+            display: none;
+        }
+
+        .legend-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 6px;
+            white-space: nowrap;
+        }
+
+        .legend-note {
+            margin-top: 8px;
+            color: #aeaeb2;
+            white-space: normal;
+            line-height: 1.35;
+        }
+
+        body.picking .map-legend {
+            display: none;
+        }
+
+        /* Phones: sit above the Report Stray button instead of beside it */
+        @media (max-width: 599px) {
+            .map-legend {
+                bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+            }
+        }
+
+        /* Story modal: report as fake / resolved */
+        .flag-btn {
+            display: block;
+            margin: 14px auto 0;
+            padding: 6px 12px;
+            background: none;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 14px;
+            color: #aeaeb2;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        .flag-btn:hover:not(:disabled) {
+            color: #fff;
+            border-color: rgba(255, 255, 255, 0.4);
+        }
+
+        .flag-btn:disabled {
+            opacity: 0.55;
+            cursor: default;
+        }
+
+        /* In-page confirm box */
+        .confirm-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 2500;  /* above the bottom sheets, below the toast */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: rgba(0, 0, 0, 0.55);
+        }
+
+        .confirm-backdrop[hidden] {
+            display: none;
+        }
+
+        .confirm-box {
+            width: 100%;
+            max-width: 340px;
+            background: #1c1c1e;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            padding: 20px;
+            color: #fff;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+        }
+
+        .confirm-box h3 {
+            margin: 0 0 8px;
+            font-size: 18px;
+        }
+
+        .confirm-box p {
+            margin: 0 0 16px;
+            color: #aeaeb2;
+            font-size: 14px;
+            line-height: 1.4;
+        }
+
+        .confirm-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .confirm-btn {
+            padding: 12px;
+            border: none;
+            border-radius: 12px;
+            background: #2c2c2e;
+            color: #fff;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .confirm-btn.danger {
+            background: #ff3b30;
+        }
+
+        .confirm-btn.cancel {
+            background: none;
+            color: #aeaeb2;
+        }
     </style>
 </head>
 
@@ -915,6 +1104,18 @@
         title="Connecting…">● Live</div>
 
     <div id="map"></div>
+
+    <div class="map-legend" id="mapLegend">
+        <button type="button" class="legend-toggle" id="legendToggle" aria-expanded="true" aria-controls="legendBody">
+            <span>Legend</span><span class="legend-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="legend-body" id="legendBody">
+            <div class="legend-row">🔴 Needs help</div>
+            <div class="legend-row">🟡 Rescue in progress</div>
+            <div class="legend-row">🟢 Rescued</div>
+            <div class="legend-note">A faster pulse means high urgency.</div>
+        </div>
+    </div>
 
     <button class="action-btn" id="reportBtn" type="button">📸 Report Stray</button>
 
@@ -1022,6 +1223,21 @@
                 <button type="button" class="status-btn done" id="markRescuedBtn" hidden>✅ Mark as Rescued</button>
             </div>
             <div class="field-error" id="statusUpdateError" role="alert"></div>
+            <button type="button" class="flag-btn" id="flagBtn">🚩 Report as fake / resolved</button>
+        </div>
+    </div>
+
+    <div class="confirm-backdrop" id="flagConfirm" hidden>
+        <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="flagConfirmTitle"
+            aria-describedby="flagConfirmText">
+            <h3 id="flagConfirmTitle">Report this pin?</h3>
+            <p id="flagConfirmText">Tell us what's wrong. Once enough people report it, the pin is removed from the
+                map for everyone.</p>
+            <div class="confirm-actions">
+                <button type="button" class="confirm-btn danger" data-reason="fake">🚫 It's fake or spam</button>
+                <button type="button" class="confirm-btn" data-reason="resolved">✔️ It's already resolved</button>
+                <button type="button" class="confirm-btn cancel" id="flagCancelBtn">Cancel</button>
+            </div>
         </div>
     </div>
 
@@ -1029,11 +1245,54 @@
     <script>
         const map = L.map('map', { zoomControl: false }).setView([23.8103, 90.4125], 13);
 
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-            subdomains: 'abcd',
-            maxZoom: 20,
-            attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+        map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+
+        // ---------- Map tiles ----------
+        // Esri Dark Gray: a dark base plus a separate label layer drawn on top (note {y} before {x}).
+        const ESRI_TILE_ROOT = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
+        const ESRI_ATTRIBUTION = 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
+        const TILE_FAILURE_LIMIT = 5;  // more failures than this during the first load -> OpenStreetMap
+
+        const baseTiles = L.tileLayer(`${ESRI_TILE_ROOT}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
+            maxZoom: 16,
+            maxNativeZoom: 16,
+            attribution: ESRI_ATTRIBUTION
         }).addTo(map);
+
+        const labelTiles = L.tileLayer(`${ESRI_TILE_ROOT}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, {
+            maxZoom: 16,
+            maxNativeZoom: 16,
+            zIndex: 2  // above the base layer
+        }).addTo(map);
+
+        let tileFailures = 0;
+        let firstTileLoadDone = false;
+        let usingTileFallback = false;
+
+        function useOsmFallback() {
+            if (usingTileFallback) return;
+            usingTileFallback = true;
+            map.removeLayer(baseTiles);
+            map.removeLayer(labelTiles);
+            map.getContainer().classList.add('osm-fallback');  // applies the dark filter to the tile pane
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                subdomains: 'abc',
+                maxZoom: 16,
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+            console.warn(`Esri tiles failed to load (${tileFailures} errors); switched to OpenStreetMap.`);
+        }
+
+        function onTileError() {
+            if (firstTileLoadDone || usingTileFallback) return;
+            tileFailures++;
+            if (tileFailures > TILE_FAILURE_LIMIT) useOsmFallback();
+        }
+
+        baseTiles.on('tileerror', onTileError);
+        labelTiles.on('tileerror', onTileError);
+        // 'load' fires once every tile of the first view has finished, successfully or not.
+        baseTiles.once('load', () => { firstTileLoadDone = true; });
 
         // ---------- Helpers ----------
 
@@ -1285,7 +1544,7 @@
                 return existing.marker;
             }
 
-            const entry = { cat, iconKey: iconKey(cat), marker: null };
+            const entry = { cat, iconKey: iconKey(cat), marker: null, addedAt: performance.now() };
             entry.marker = L.marker([cat.lat, cat.lon], { icon: makeCatIcon(cat) }).addTo(map);
             entry.marker.on('click', () => {
                 if (picking) return;  // map clicks are reserved for dropping the report pin
@@ -1294,6 +1553,18 @@
             markers.set(cat.id, entry);
             applyPinFilterTo(entry);
             return entry.marker;
+        }
+
+        // Remove a cat's marker, closing its story if it is open. Returns true if a marker was removed.
+        function removeCat(id) {
+            if (currentStoryId === id) closeModal();
+            const entry = markers.get(id);
+            if (!entry) return false;
+            entry.marker.remove();
+            markers.delete(id);
+            // Drop it from open search suggestions too.
+            if (!document.getElementById('searchResults').hidden) updateSearch();
+            return true;
         }
 
         // ---------- Story modal ----------
@@ -1333,6 +1604,7 @@
             document.getElementById('modalDesc').innerHTML = escapeHtml(description);
             document.getElementById('statusUpdateError').textContent = '';
             renderStoryStatus(cat);
+            renderFlagButton(cat);
 
             const modalTime = document.getElementById('modalTime');
             modalTime.dataset.ts = cat.created_at || '';
@@ -1346,6 +1618,7 @@
         }
 
         function closeModal() {
+            closeFlagConfirm();
             document.getElementById('storyModal').classList.remove('active');
             unloadMedia();
             currentStoryId = null;
@@ -1411,6 +1684,105 @@
         document.getElementById('markRescuedBtn').addEventListener('click', event =>
             updateStatus('rescued', event.currentTarget));
 
+        // ---------- Report as fake / resolved ----------
+
+        const FLAGGED_STORAGE_KEY = 'strayrescue.flaggedCats';
+        const flagBtn = document.getElementById('flagBtn');
+        const flagConfirm = document.getElementById('flagConfirm');
+        let flagTargetId = null;   // cat the confirm box is asking about
+        let flagSending = false;
+
+        // Ids of cats this browser has already flagged. Storage may be unavailable (private mode, quota).
+        function readFlaggedCats() {
+            try {
+                const list = JSON.parse(localStorage.getItem(FLAGGED_STORAGE_KEY) || '[]');
+                return new Set(Array.isArray(list) ? list.filter(id => typeof id === 'string') : []);
+            } catch {
+                return new Set();
+            }
+        }
+
+        const flaggedCats = readFlaggedCats();
+
+        function rememberFlagged(id) {
+            flaggedCats.add(id);
+            try {
+                localStorage.setItem(FLAGGED_STORAGE_KEY, JSON.stringify([...flaggedCats].slice(-500)));
+            } catch { /* kept for this session only */ }
+        }
+
+        function renderFlagButton(cat) {
+            const done = flaggedCats.has(cat.id);
+            flagBtn.disabled = done || flagSending;
+            flagBtn.textContent = done ? '🚩 You flagged this report' : '🚩 Report as fake / resolved';
+        }
+
+        function openFlagConfirm() {
+            const cat = currentStoryCat();
+            if (!cat || flaggedCats.has(cat.id) || flagSending) return;
+            flagTargetId = cat.id;
+            flagConfirm.hidden = false;
+            flagConfirm.querySelector('[data-reason]').focus();
+        }
+
+        function closeFlagConfirm() {
+            if (flagConfirm.hidden) return;
+            flagConfirm.hidden = true;
+            flagTargetId = null;
+            if (document.getElementById('storyModal').classList.contains('active')) flagBtn.focus();
+        }
+
+        async function submitFlag(reason) {
+            const id = flagTargetId;
+            closeFlagConfirm();
+            if (!id || flagSending) return;
+
+            flagSending = true;
+            flagBtn.disabled = true;
+            flagBtn.innerHTML = '<span class="spinner"></span>Sending…';
+            try {
+                const response = await fetch(`${API_BASE}/cats/${encodeURIComponent(id)}/flag`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reason })
+                });
+                if (response.status === 201) {
+                    const result = await response.json();
+                    rememberFlagged(id);
+                    const progress = `Thanks, flagged (${result.flags}/${result.threshold})`;
+                    if (result.hidden) {
+                        removeCat(id);
+                        showToast(`${progress}. The report has been removed.`);
+                    } else {
+                        showToast(progress);
+                    }
+                } else if (response.status === 409) {
+                    rememberFlagged(id);
+                    showToast(await readErrorDetail(response), 'error');
+                } else if (response.status === 404) {
+                    removeCat(id);
+                    showToast('This report has already been removed.', 'error');
+                } else {
+                    // 429 (too many flags) and anything else: show the server's message.
+                    showToast(await readErrorDetail(response), 'error');
+                }
+            } catch {
+                showToast(`Could not reach the server at ${API_BASE}. Is the backend running?`, 'error');
+            } finally {
+                flagSending = false;
+                const cat = currentStoryCat();
+                if (cat) renderFlagButton(cat);
+            }
+        }
+
+        flagBtn.addEventListener('click', openFlagConfirm);
+        document.getElementById('flagCancelBtn').addEventListener('click', closeFlagConfirm);
+        flagConfirm.querySelectorAll('[data-reason]').forEach(button =>
+            button.addEventListener('click', () => submitFlag(button.dataset.reason)));
+        flagConfirm.addEventListener('click', event => {
+            if (event.target === flagConfirm) closeFlagConfirm();  // tap outside the box
+        });
+
         // ---------- Data: fetch the visible area ----------
 
         let fetchController = null;
@@ -1439,12 +1811,24 @@
             fetchController = controller;
 
             const q = visibleQuery();
+            const startedAt = performance.now();
             const url = `${API_BASE}/cats/nearby?lat=${q.lat.toFixed(6)}&lon=${q.lon.toFixed(6)}&radius_km=${q.radius_km.toFixed(3)}`;
             try {
                 const response = await fetch(url, { signal: controller.signal });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const cats = await response.json();
                 cats.forEach(upsertCat);
+                // Markers inside the searched circle that the server no longer returns were removed
+                // (e.g. hidden by community flags) while we weren't listening. Markers added after the
+                // request started are kept: the response may simply predate them.
+                const returned = new Set(cats.map(cat => cat.id));
+                const center = L.latLng(q.lat, q.lon);
+                [...markers.entries()].forEach(([id, entry]) => {
+                    if (!returned.has(id) && entry.addedAt < startedAt &&
+                        map.distance(center, [entry.cat.lat, entry.cat.lon]) / 1000 <= q.radius_km) {
+                        removeCat(id);
+                    }
+                });
             } catch (error) {
                 if (error.name === 'AbortError') return;
                 console.error('Error fetching cats:', error);
@@ -1681,7 +2065,9 @@
 
                 const badge = document.createElement('span');
                 badge.className = 'preview-badge';
-                badge.textContent = `${isVid ? '🎬 ' : ''}${formatSize(item.file.size)}`;
+                badge.textContent = `${isVid ? '🎬 ' : ''}` + (item.file.size < item.originalSize
+                    ? `${formatSize(item.originalSize)} → ${formatSize(item.file.size)}`
+                    : formatSize(item.file.size));
 
                 const remove = document.createElement('button');
                 remove.type = 'button';
@@ -1700,6 +2086,63 @@
             });
         }
 
+        // Photos larger than this on their long side are scaled down and re-encoded before upload.
+        const MAX_PHOTO_DIMENSION = 1600;
+        const PHOTO_JPEG_QUALITY = 0.82;
+        const SHRINKABLE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];  // not GIFs (animation) or videos
+
+        function canvasToBlob(canvas, type, quality) {
+            return new Promise(resolve => canvas.toBlob(resolve, type, quality));
+        }
+
+        // Resolve to a smaller JPEG copy of `file`, or to `file` itself when it is not a photo, is already
+        // small enough, or anything goes wrong (the original is then uploaded unchanged).
+        async function shrinkImage(file) {
+            if (!SHRINKABLE_EXTENSIONS.includes(fileExtension(file.name))) return file;
+            let bitmap = null;
+            try {
+                bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+                const longest = Math.max(bitmap.width, bitmap.height);
+                if (longest <= MAX_PHOTO_DIMENSION) return file;
+
+                const scale = MAX_PHOTO_DIMENSION / longest;
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+                canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#fff';  // JPEG has no transparency: put see-through PNG areas on white
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+                const blob = await canvasToBlob(canvas, 'image/jpeg', PHOTO_JPEG_QUALITY);
+                if (!blob || blob.size >= file.size) return file;
+                const name = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+                return new File([blob], name, { type: 'image/jpeg', lastModified: file.lastModified });
+            } catch (error) {
+                console.warn(`Could not optimize ${file.name}; uploading the original.`, error);
+                return file;
+            } finally {
+                if (bitmap) bitmap.close();
+            }
+        }
+
+        // Optimize every selected photo that has not been optimized or uploaded yet.
+        async function optimizePhotos() {
+            const pending = selectedFiles.filter(item => !item.optimized && !item.uploadedUrl);
+            if (!pending.some(item => SHRINKABLE_EXTENSIONS.includes(fileExtension(item.file.name)))) {
+                pending.forEach(item => { item.optimized = true; });
+                return;
+            }
+            setSubmitting(true, 'Optimizing photos…');
+            for (const item of pending) {
+                item.originalSize = item.file.size;
+                item.file = await shrinkImage(item.file);
+                item.optimized = true;
+            }
+            renderPreviews();
+        }
+
         function addFiles(fileList) {
             const problems = [];
             for (const file of fileList) {
@@ -1712,7 +2155,10 @@
                 } else if (selectedFiles.length >= MAX_MEDIA_ITEMS) {
                     problems.push(`${file.name}: skipped, ${MAX_MEDIA_ITEMS} items max`);
                 } else {
-                    selectedFiles.push({ file, previewUrl: URL.createObjectURL(file), uploadedUrl: null });
+                    selectedFiles.push({
+                        file, previewUrl: URL.createObjectURL(file), uploadedUrl: null,
+                        optimized: false, originalSize: file.size
+                    });
                 }
             }
             setError('files', problems.join('\n'));
@@ -1806,6 +2252,15 @@
             return ok;
         }
 
+        // Ask the server whether this client may post another report, before spending time on uploads.
+        // Returns the server's message when the limit is reached, otherwise null.
+        async function checkReportAllowance() {
+            const response = await fetch(`${API_BASE}/cats/report/allowance`);
+            if (!response.ok) return null;  // an older server without this check: let the report itself decide
+            const data = await response.json();
+            return data.allowed === false ? (data.detail || 'Too many reports. Please try again later.') : null;
+        }
+
         async function submitReport(event) {
             event.preventDefault();
             if (submitting) return;
@@ -1820,6 +2275,15 @@
 
             setSubmitting(true, 'Submitting…');
             try {
+                const limitMessage = await checkReportAllowance();
+                if (limitMessage) {
+                    setError('form', limitMessage);
+                    scrollToFirstError();
+                    return;
+                }
+
+                await optimizePhotos();
+
                 // Upload files first. URLs are remembered, so a retry after an error doesn't re-upload.
                 const uploaded = [];
                 for (let i = 0; i < selectedFiles.length; i++) {
@@ -1912,9 +2376,34 @@
         });
         reportForm.addEventListener('submit', submitReport);
 
+        // ---------- Legend ----------
+
+        const LEGEND_STORAGE_KEY = 'strayrescue.legendOpen';
+        const legendToggle = document.getElementById('legendToggle');
+        const legendBody = document.getElementById('legendBody');
+
+        function setLegendOpen(open) {
+            legendBody.hidden = !open;
+            legendToggle.setAttribute('aria-expanded', String(open));
+        }
+
+        (function initLegend() {
+            let saved = null;
+            try { saved = localStorage.getItem(LEGEND_STORAGE_KEY); } catch { /* storage unavailable */ }
+            // Collapsed by default on phones; afterwards the user's last choice wins.
+            setLegendOpen(saved === null ? window.innerWidth >= 600 : saved === '1');
+        })();
+
+        legendToggle.addEventListener('click', () => {
+            const open = legendBody.hidden;
+            setLegendOpen(open);
+            try { localStorage.setItem(LEGEND_STORAGE_KEY, open ? '1' : '0'); } catch { /* not remembered */ }
+        });
+
         document.addEventListener('keydown', event => {
             if (event.key !== 'Escape') return;
-            if (picking) cancelPick();
+            if (!flagConfirm.hidden) closeFlagConfirm();
+            else if (picking) cancelPick();
             else if (reportDrawer.classList.contains('active')) closeReport();
             else if (document.getElementById('storyModal').classList.contains('active')) closeModal();
         });
@@ -2055,6 +2544,10 @@
         function selectCatResult(entry) {
             setDropdownOpen(false);
             searchInput.blur();
+            if (!markers.has(entry.cat.id)) {
+                showToast('That report has been removed.', 'error');
+                return;
+            }
             openStory(entry.cat);
         }
 
@@ -2235,6 +2728,11 @@
                 try { message = JSON.parse(event.data); } catch { return; }
                 if ((message.type === 'cat_created' || message.type === 'cat_updated') && message.cat) {
                     applyLiveCat(message.type, message.cat);
+                } else if (message.type === 'cat_removed' && typeof message.id === 'string') {
+                    const wasOpen = currentStoryId === message.id;
+                    if (removeCat(message.id) && wasOpen) {
+                        showToast('This report was removed after community flags', 'error');
+                    }
                 }
             });
 
