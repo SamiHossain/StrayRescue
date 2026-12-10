@@ -1,0 +1,9 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+stray_cats.db
+*.db-journal
+uploads/
+.env
+*.log

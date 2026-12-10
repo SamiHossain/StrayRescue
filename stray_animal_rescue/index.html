@@ -1,0 +1,2271 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>StrayRescue - Snap Map</title>
+    <!-- Inline favicon: keeps the app a single file and avoids a /favicon.ico 404 on static servers -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #000;
+            overflow: hidden;
+            overscroll-behavior: none;
+        }
+
+        #map {
+            height: 100vh;
+            width: 100vw;
+            z-index: 1;
+        }
+
+        /* Hide default Leaflet controls to look more native */
+        .leaflet-control-zoom,
+        .leaflet-control-attribution {
+            display: none !important;
+        }
+
+        /* Floating UI: Search Bar */
+        .top-bar {
+            position: absolute;
+            top: 40px;
+            left: 20px;
+            right: 20px;
+            z-index: 1001;  /* above the live indicator, so the search dropdown covers it */
+            display: flex;
+            gap: 10px;
+            pointer-events: none;
+        }
+
+        .search-box {
+            position: relative;
+            flex: 1;
+            min-width: 0;
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-radius: 30px;
+            padding: 12px 20px;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            pointer-events: auto;
+        }
+
+        .search-box input {
+            background: transparent;
+            border: none;
+            outline: none;
+            color: white;
+            width: 100%;
+            margin-left: 10px;
+            font-size: 16px;
+        }
+
+        .search-box input::placeholder {
+            color: rgba(255, 255, 255, 0.7);
+        }
+
+        .search-box input {
+            min-width: 0;
+        }
+
+        .search-clear {
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 26px;
+            height: 26px;
+            margin-left: 8px;
+            padding: 0;
+            border: none;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.2);
+            color: #fff;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .search-clear[hidden] {
+            display: none;
+        }
+
+        .search-dropdown {
+            position: absolute;
+            top: calc(100% + 8px);
+            left: 0;
+            right: 0;
+            max-height: min(320px, 50vh);
+            overflow-y: auto;
+            padding: 6px;
+            background: rgba(17, 17, 17, 0.97);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .search-dropdown[hidden] {
+            display: none;
+        }
+
+        .search-option {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            font-size: 15px;
+            cursor: pointer;
+        }
+
+        .search-option:hover,
+        .search-option.active {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .search-option .label {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .search-option .meta {
+            flex-shrink: 0;
+            font-size: 12px;
+            color: #8e8e93;
+        }
+
+        .search-note {
+            padding: 8px 12px;
+            font-size: 13px;
+            color: #8e8e93;
+        }
+
+        .profile-btn {
+            width: 45px;
+            height: 45px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.4);
+            pointer-events: auto;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 20px;
+        }
+
+        /* Live updates indicator: green when the WebSocket is connected, grey otherwise */
+        .live-indicator {
+            position: absolute;
+            top: 96px;
+            right: 24px;
+            z-index: 1000;
+            padding: 4px 10px;
+            border-radius: 12px;
+            background: rgba(0, 0, 0, 0.55);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            color: #8e8e93;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            transition: color 0.3s;
+            cursor: default;
+        }
+
+        .live-indicator.connected {
+            color: #00e676;
+        }
+
+        body.picking .live-indicator {
+            display: none;
+        }
+
+        /* Custom Snap Marker (Story Ring) */
+        .snap-marker {
+            --ring-rgb: 0, 230, 118;  /* overridden per status below */
+            position: relative;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background-size: cover;
+            background-position: center;
+            border: 3px solid transparent;
+            box-shadow: 0 0 0 3px rgb(var(--ring-rgb)), 0 4px 10px rgba(0, 0, 0, 0.5);
+            animation: pulse 2s infinite;
+            cursor: pointer;
+        }
+
+        /* Ring color by status */
+        .snap-marker.status-needs_help {
+            --ring-rgb: 255, 59, 48;
+        }
+
+        .snap-marker.status-in_progress {
+            --ring-rgb: 255, 214, 10;
+        }
+
+        .snap-marker.status-rescued {
+            --ring-rgb: 0, 230, 118;
+        }
+
+        /* High urgency pulses faster */
+        .snap-marker.urgency-high {
+            animation-duration: 1.1s;
+        }
+
+        /* Marker without a usable image: cat emoji, plus a 🎬 badge when the cat only has videos */
+        .snap-marker.placeholder {
+            background: #1c1c1e;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 26px;
+            line-height: 1;
+        }
+
+        .snap-badge {
+            position: absolute;
+            right: -5px;
+            bottom: -5px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #000;
+            box-shadow: 0 0 0 2px rgb(var(--ring-rgb));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+        }
+
+        @keyframes pulse {
+            /* the solid 3px status ring stays in every frame; only the outer glow pulses */
+            0% {
+                box-shadow: 0 0 0 3px rgb(var(--ring-rgb)), 0 0 0 3px rgba(var(--ring-rgb), 0.7), 0 4px 10px rgba(0, 0, 0, 0.5);
+            }
+
+            70% {
+                box-shadow: 0 0 0 3px rgb(var(--ring-rgb)), 0 0 0 13px rgba(var(--ring-rgb), 0), 0 4px 10px rgba(0, 0, 0, 0.5);
+            }
+
+            100% {
+                box-shadow: 0 0 0 3px rgb(var(--ring-rgb)), 0 0 0 3px rgba(var(--ring-rgb), 0), 0 4px 10px rgba(0, 0, 0, 0.5);
+            }
+        }
+
+        /* Bottom Action Button */
+        .action-btn {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 1000;
+            background: #fffc00;
+            color: #000;
+            font-weight: bold;
+            font-size: 16px;
+            padding: 15px 30px;
+            border-radius: 30px;
+            border: none;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Story Modal / Bottom Sheet */
+        .story-modal {
+            /* fixed, not absolute: a sheet parked below the fold must not make the page scrollable,
+               or focusing a form field scrolls the whole page and reveals the hidden sheets */
+            position: fixed;
+            bottom: -100%;
+            left: 0;
+            right: 0;
+            height: 75vh;
+            background: #111;
+            z-index: 2000;
+            border-top-left-radius: 25px;
+            border-top-right-radius: 25px;
+            transition: bottom 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            display: flex;
+            flex-direction: column;
+            color: white;
+            box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        .story-modal.active {
+            bottom: 0;
+        }
+
+        .modal-drag-handle {
+            width: 40px;
+            height: 5px;
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 5px;
+            margin: 15px auto;
+        }
+
+        .story-image {
+            width: 100%;
+            height: 280px;
+            object-fit: cover;
+            border-radius: 15px;
+            margin-bottom: 15px;
+        }
+
+        /* Media carousel: native swipe via scroll-snap, tappable dots */
+        .story-media {
+            margin-bottom: 15px;
+        }
+
+        .story-track {
+            display: flex;
+            overflow-x: auto;
+            scroll-snap-type: x mandatory;
+            scrollbar-width: none;
+            border-radius: 15px;
+            background: #000;
+        }
+
+        .story-track::-webkit-scrollbar {
+            display: none;
+        }
+
+        .story-slide {
+            flex: 0 0 100%;
+            height: 280px;
+            scroll-snap-align: center;
+            scroll-snap-stop: always;
+        }
+
+        .story-slide .story-image {
+            display: block;
+            height: 100%;
+            margin: 0;
+            border-radius: 0;
+        }
+
+        .story-slide video.story-image {
+            object-fit: contain;
+            background: #000;
+        }
+
+        .story-placeholder {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 80px;
+            background: #1c1c1e;
+        }
+
+        .story-dots {
+            display: flex;
+            justify-content: center;
+            margin-top: 6px;
+        }
+
+        .story-dot {
+            width: 22px;
+            height: 22px;
+            padding: 0;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .story-dot::before {
+            content: "";
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.35);
+            transition: background 0.2s, transform 0.2s;
+        }
+
+        .story-dot.active::before {
+            background: #fff;
+            transform: scale(1.2);
+        }
+
+        .story-content {
+            padding: 0 20px 20px 20px;
+            overflow-y: auto;
+        }
+
+        .story-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 10px;
+        }
+
+        .condition-badge {
+            background: #ff3b30;
+            color: white;
+            padding: 5px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        .time-ago {
+            color: #888;
+            font-size: 14px;
+        }
+
+        .description {
+            font-size: 16px;
+            line-height: 1.5;
+            white-space: pre-line;
+            overflow-wrap: anywhere;
+            margin-bottom: 25px;
+        }
+
+        .rescue-btn {
+            width: 100%;
+            background: #0a84ff;
+            color: white;
+            padding: 16px;
+            border: none;
+            border-radius: 15px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .close-modal {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.5);
+            border: none;
+            color: white;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        /* Story modal status actions */
+        .story-actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 12px;
+        }
+
+        .status-btn {
+            flex: 1;
+            padding: 14px 10px;
+            border: none;
+            border-radius: 15px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .status-btn[hidden] {
+            display: none;
+        }
+
+        .status-btn.start {
+            background: #ffd60a;
+            color: #000;
+        }
+
+        .status-btn.done {
+            background: #00e676;
+            color: #000;
+        }
+
+        .status-btn:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        .status-btn .spinner {
+            border-color: rgba(0, 0, 0, 0.25);
+            border-top-color: #000;
+        }
+
+        /* Story modal badges: status (matches the marker ring) and urgency */
+        .badges {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .condition-badge {
+            white-space: nowrap;
+        }
+
+        .condition-badge.status-needs_help {
+            background: #ff3b30;
+            color: #fff;
+        }
+
+        .condition-badge.status-in_progress {
+            background: #ffd60a;
+            color: #000;
+        }
+
+        .condition-badge.status-rescued {
+            background: #00e676;
+            color: #000;
+        }
+
+        .condition-badge.urgency-low {
+            background: #3a3a3c;
+            color: #ddd;
+        }
+
+        .condition-badge.urgency-medium {
+            background: #ff9f0a;
+            color: #000;
+        }
+
+        .condition-badge.urgency-high {
+            background: #ff2d55;
+            color: #fff;
+        }
+
+        /* ---------- Report drawer (reuses .story-modal) ---------- */
+        .report-drawer {
+            height: 88vh;
+            height: 88dvh;
+            color-scheme: dark;
+        }
+
+        .report-drawer .story-content {
+            flex: 1;
+            min-height: 0;
+            padding-bottom: calc(20px + env(safe-area-inset-bottom));
+        }
+
+        .report-form fieldset {
+            border: 0;
+            margin: 0;
+            padding: 0;
+            min-width: 0;
+        }
+
+        .report-form h2 {
+            margin: 0 0 16px 0;
+        }
+
+        .field {
+            margin-bottom: 16px;
+        }
+
+        .field-label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            color: #aaa;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin-bottom: 8px;
+        }
+
+        .form-input {
+            width: 100%;
+            box-sizing: border-box;
+            background: #1c1c1e;
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 12px;
+            padding: 12px 14px;
+            font: inherit;
+            font-size: 16px;  /* 16px stops iOS from zooming on focus */
+            outline: none;
+        }
+
+        .form-input:focus {
+            border-color: #0a84ff;
+        }
+
+        .form-input.invalid {
+            border-color: #ff3b30;
+        }
+
+        textarea.form-input {
+            resize: vertical;
+            min-height: 88px;
+        }
+
+        textarea.form-input.compact {
+            min-height: 60px;
+        }
+
+        input[type="file"].form-input {
+            padding: 10px;
+            font-size: 14px;
+        }
+
+        .field-row {
+            display: flex;
+            gap: 12px;
+        }
+
+        .field-row .field {
+            flex: 1;
+            min-width: 0;
+        }
+
+        @media (max-width: 360px) {
+            .field-row {
+                flex-direction: column;
+                gap: 0;
+            }
+        }
+
+        .pill-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .pill-btn {
+            flex: 1 1 140px;
+            background: #1c1c1e;
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 20px;
+            padding: 11px 14px;
+            font-size: 15px;
+            cursor: pointer;
+        }
+
+        .pill-btn.primary {
+            background: #fffc00;
+            color: #000;
+            border: none;
+            font-weight: bold;
+        }
+
+        .pill-btn:disabled {
+            opacity: 0.5;
+            cursor: default;
+        }
+
+        .loc-readout {
+            margin-top: 8px;
+            font-size: 14px;
+            color: #888;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .loc-readout.set {
+            color: #00e676;
+        }
+
+        .field-hint {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            font-size: 12px;
+            color: #888;
+            margin-top: 6px;
+        }
+
+        .char-counter {
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .char-counter.warn {
+            color: #ff9f0a;
+        }
+
+        .char-counter.bad {
+            color: #ff453a;
+        }
+
+        .field-error {
+            color: #ff453a;
+            font-size: 13px;
+            margin-top: 6px;
+            white-space: pre-line;
+        }
+
+        .field-error:empty {
+            display: none;
+        }
+
+        .form-error {
+            background: rgba(255, 59, 48, 0.12);
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin: 0 0 12px 0;
+        }
+
+        .previews {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .previews:empty {
+            display: none;
+        }
+
+        .preview {
+            position: relative;
+            aspect-ratio: 1;
+            border-radius: 10px;
+            overflow: hidden;
+            background: #1c1c1e;
+        }
+
+        .preview img,
+        .preview video {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .preview-remove {
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border: none;
+            background: rgba(0, 0, 0, 0.7);
+            color: #fff;
+            font-size: 12px;
+            line-height: 1;
+            cursor: pointer;
+        }
+
+        .preview-badge {
+            position: absolute;
+            left: 4px;
+            bottom: 4px;
+            font-size: 11px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 1px 5px;
+            border-radius: 6px;
+        }
+
+        .rescue-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .rescue-btn.loading:disabled {
+            opacity: 0.85;
+            cursor: wait;
+        }
+
+        .spinner {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            margin-right: 8px;
+            vertical-align: -3px;
+            border: 2px solid rgba(255, 255, 255, 0.4);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* Temporary draggable pin for the report location */
+        .temp-pin {
+            width: 22px;
+            height: 22px;
+            box-sizing: border-box;
+            border-radius: 50%;
+            background: #fffc00;
+            border: 3px solid #000;
+            box-shadow: 0 0 0 3px #fffc00, 0 4px 10px rgba(0, 0, 0, 0.6);
+            cursor: grab;
+        }
+
+        /* Pick-on-map mode */
+        .pick-banner {
+            display: none;
+            position: absolute;
+            left: 16px;
+            right: 16px;
+            bottom: calc(30px + env(safe-area-inset-bottom));
+            z-index: 1500;
+            max-width: 480px;
+            margin: 0 auto;
+            background: rgba(17, 17, 17, 0.92);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            color: #fff;
+            border-radius: 20px;
+            padding: 14px 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .pick-banner-title {
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        .pick-banner-coords {
+            margin-top: 4px;
+            font-size: 14px;
+            color: #00e676;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .pick-banner-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        body.picking .pick-banner {
+            display: block;
+        }
+
+        body.picking .action-btn {
+            display: none;
+        }
+
+        body.picking .leaflet-container {
+            cursor: crosshair;
+        }
+
+        /* Toast */
+        .toast {
+            /* top edge (over the search bar), so it never covers a pin centered above the sheet */
+            position: fixed;
+            top: calc(12px + env(safe-area-inset-top));
+            left: 50%;
+            z-index: 3000;
+            width: max-content;
+            max-width: calc(100vw - 40px);
+            box-sizing: border-box;
+            transform: translate(-50%, -20px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s, transform 0.25s;
+            background: #1c1c1e;
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 20px;
+            padding: 12px 18px;
+            font-size: 15px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translate(-50%, 0);
+        }
+
+        .toast.error {
+            background: #3a0d0b;
+            border-color: #ff3b30;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="top-bar">
+        <div class="profile-btn">🐱</div>
+        <div class="search-box" id="searchBox">
+            <span aria-hidden="true">🔍</span>
+            <input type="text" id="searchInput" placeholder="Search Mohammadpur, Banani..." role="combobox"
+                aria-label="Search areas or cats" aria-autocomplete="list" aria-expanded="false"
+                aria-controls="searchResults" autocomplete="off" autocapitalize="off" spellcheck="false"
+                enterkeyhint="search">
+            <button type="button" class="search-clear" id="searchClear" aria-label="Clear search" hidden>✕</button>
+            <div class="search-dropdown" id="searchResults" role="listbox" hidden></div>
+        </div>
+    </div>
+
+    <div class="live-indicator" id="liveIndicator" role="status" aria-label="Live updates disconnected"
+        title="Connecting…">● Live</div>
+
+    <div id="map"></div>
+
+    <button class="action-btn" id="reportBtn" type="button">📸 Report Stray</button>
+
+    <div class="pick-banner" id="pickBanner" role="region" aria-label="Pick location on map">
+        <div class="pick-banner-title">🗺️ Tap the map to drop a pin, then drag it to adjust</div>
+        <div class="pick-banner-coords" id="pickReadout"></div>
+        <div class="pick-banner-actions">
+            <button type="button" class="pill-btn" id="pickCancelBtn">Cancel</button>
+            <button type="button" class="pill-btn primary" id="pickDoneBtn" disabled>✓ Use this location</button>
+        </div>
+    </div>
+
+    <div class="story-modal report-drawer" id="reportDrawer" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+        <div class="modal-drag-handle"></div>
+        <button type="button" class="close-modal" id="reportCloseBtn" aria-label="Close report form">✕</button>
+        <form class="story-content report-form" id="reportForm" novalidate>
+            <fieldset id="reportFieldset">
+                <h2 id="reportTitle">Report a Stray</h2>
+
+                <div class="field">
+                    <span class="field-label">Location</span>
+                    <div class="pill-row">
+                        <button type="button" class="pill-btn" id="locateBtn">📍 Use my location</button>
+                        <button type="button" class="pill-btn" id="pickBtn">🗺️ Pick on map</button>
+                    </div>
+                    <div class="loc-readout" id="locReadout" aria-live="polite">No location set</div>
+                    <div class="field-error" id="err-location" role="alert"></div>
+                </div>
+
+                <div class="field">
+                    <label class="field-label" for="descInput">What's going on?</label>
+                    <textarea class="form-input" id="descInput" name="condition_description" rows="3" maxlength="1000"
+                        required placeholder="e.g. Thin ginger cat with a limp near the tea stall"></textarea>
+                    <div class="field-hint">
+                        <span>At least 3 characters</span>
+                        <span class="char-counter" id="descCounter">0 / 1000</span>
+                    </div>
+                    <div class="field-error" id="err-condition_description"></div>
+                </div>
+
+                <div class="field-row">
+                    <div class="field">
+                        <label class="field-label" for="urgencySelect">Urgency</label>
+                        <select class="form-input" id="urgencySelect" name="urgency">
+                            <option value="low">Low</option>
+                            <option value="medium" selected>Medium</option>
+                            <option value="high">High</option>
+                        </select>
+                        <div class="field-error" id="err-urgency"></div>
+                    </div>
+                    <div class="field">
+                        <label class="field-label" for="statusSelect">Status</label>
+                        <select class="form-input" id="statusSelect" name="status">
+                            <option value="needs_help" selected>Needs help</option>
+                            <option value="in_progress">In progress</option>
+                            <option value="rescued">Rescued</option>
+                        </select>
+                        <div class="field-error" id="err-status"></div>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label class="field-label" for="mediaUrlsInput">Media URLs</label>
+                    <textarea class="form-input compact" id="mediaUrlsInput" name="media_urls" rows="2"
+                        placeholder="https://example.com/cat.jpg (one per line)" autocapitalize="off"
+                        autocorrect="off" spellcheck="false"></textarea>
+                    <div class="field-error" id="err-media_urls"></div>
+                </div>
+
+                <div class="field">
+                    <label class="field-label" for="fileInput">Photos &amp; videos</label>
+                    <input type="file" class="form-input" id="fileInput" accept="image/*,video/*" multiple>
+                    <div class="field-hint"><span>Up to 50 MB each · 10 items max in total</span></div>
+                    <div class="previews" id="filePreviews"></div>
+                    <div class="field-error" id="err-files"></div>
+                </div>
+
+                <div class="field-error form-error" id="err-form" role="alert"></div>
+                <button type="submit" class="rescue-btn" id="submitReportBtn" disabled>Submit Report</button>
+            </fieldset>
+        </form>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <div class="story-modal" id="storyModal">
+        <div class="modal-drag-handle"></div>
+        <button class="close-modal" onclick="closeModal()">✕</button>
+        <div class="story-content">
+            <div class="story-media" id="modalMedia"></div>
+            <div class="story-header">
+                <div>
+                    <h2 style="margin: 0 0 5px 0;">Stray Cat Spotted</h2>
+                    <span class="time-ago" id="modalTime"></span>
+                </div>
+                <div class="badges">
+                    <div class="condition-badge status-needs_help" id="modalBadge">Needs Help</div>
+                    <div class="condition-badge urgency-medium" id="modalUrgency">Medium urgency</div>
+                </div>
+            </div>
+            <p class="description" id="modalDesc"></p>
+            <button class="rescue-btn" id="navigateBtn" type="button">📍 Navigate to Rescue</button>
+            <div class="story-actions">
+                <button type="button" class="status-btn start" id="startRescueBtn" hidden>🚑 Start Rescue</button>
+                <button type="button" class="status-btn done" id="markRescuedBtn" hidden>✅ Mark as Rescued</button>
+            </div>
+            <div class="field-error" id="statusUpdateError" role="alert"></div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const map = L.map('map', { zoomControl: false }).setView([23.8103, 90.4125], 13);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            subdomains: 'abcd',
+            maxZoom: 20,
+            attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+        }).addTo(map);
+
+        // ---------- Helpers ----------
+
+        const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.m4v', '.ogv'];
+
+        // True if the URL's path ends in a video extension (query string and hash ignored).
+        function isVideo(url) {
+            if (typeof url !== 'string') return false;
+            const path = url.split('#')[0].split('?')[0].toLowerCase();
+            return VIDEO_EXTENSIONS.some(ext => path.endsWith(ext));
+        }
+
+        // Escape text for safe insertion into HTML, including quoted attribute values.
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, ch => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[ch]);
+        }
+
+        // Only allow absolute http(s) URLs; returns the normalized URL or null.
+        function safeMediaUrl(url) {
+            try {
+                const parsed = new URL(url, window.location.href);
+                return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.href : null;
+            } catch {
+                return null;
+            }
+        }
+
+        function getMedia(cat) {
+            return (Array.isArray(cat.media_urls) ? cat.media_urls : []).map(safeMediaUrl).filter(Boolean);
+        }
+
+        // ---------- Relative time ----------
+
+        // Parse an ISO 8601 string; a missing timezone is treated as UTC. Returns a Date or null.
+        function parseUtc(isoString) {
+            if (typeof isoString !== 'string' || !isoString.trim()) return null;
+            let s = isoString.trim().replace(' ', 'T');
+            if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(s)) s += 'Z';
+            const date = new Date(s);
+            return isNaN(date.getTime()) ? null : date;
+        }
+
+        function timeAgo(isoString) {
+            const date = parseUtc(isoString);
+            if (!date) return '';
+
+            const minutes = Math.floor((Date.now() - date.getTime()) / 60000);  // future (clock skew) => just now
+            if (minutes < 1) return 'Spotted just now';
+            if (minutes < 60) return `Spotted ${minutes}m ago`;
+            const hours = Math.floor(minutes / 60);
+            if (hours < 24) return `Spotted ${hours}h ago`;
+            const days = Math.floor(hours / 24);
+            if (days < 7) return `Spotted ${days}d ago`;
+
+            const sameYear = date.getFullYear() === new Date().getFullYear();
+            return 'Spotted ' + date.toLocaleDateString(undefined,
+                sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+        }
+
+        // Refresh every element with data-ts inside root (or the root itself).
+        function updateTimestamps(root = document) {
+            const elements = [...root.querySelectorAll('[data-ts]')];
+            if (root.dataset && 'ts' in root.dataset) elements.push(root);
+            elements.forEach(el => {
+                const date = parseUtc(el.dataset.ts);
+                el.textContent = timeAgo(el.dataset.ts);
+                if (date) el.title = date.toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'medium' });
+                else el.removeAttribute('title');
+            });
+        }
+
+        setInterval(() => updateTimestamps(), 60000);
+
+        // ---------- Markers ----------
+
+        const STATUS_LABELS = { needs_help: 'Needs Help', in_progress: 'In Progress', rescued: 'Rescued' };
+        const URGENCY_LABELS = { low: 'Low urgency', medium: 'Medium urgency', high: 'High urgency' };
+
+        // Fall back to the defaults for unknown values, so they never reach a class name.
+        function catStatus(cat) { return cat.status in STATUS_LABELS ? cat.status : 'needs_help'; }
+        function catUrgency(cat) { return cat.urgency in URGENCY_LABELS ? cat.urgency : 'medium'; }
+
+        function buildMarkerElement(cat) {
+            const media = getMedia(cat);
+            const el = document.createElement('div');
+            const firstImage = media.find(url => !isVideo(url));
+            const stateClasses = `status-${catStatus(cat)} urgency-${catUrgency(cat)}`;
+
+            if (firstImage) {
+                el.className = `snap-marker ${stateClasses}`;
+                // Set through the style API (not an HTML string); safeMediaUrl percent-encodes quotes.
+                el.style.backgroundImage = `url("${firstImage}")`;
+            } else {
+                el.className = `snap-marker placeholder ${stateClasses}`;
+                el.textContent = '🐱';
+                if (media.length > 0) {  // only videos
+                    const badge = document.createElement('span');
+                    badge.className = 'snap-badge';
+                    badge.textContent = '🎬';
+                    el.appendChild(badge);
+                }
+            }
+            return el;
+        }
+
+        // ---------- Story modal media ----------
+
+        const modalMedia = document.getElementById('modalMedia');
+
+        function unloadMedia() {
+            modalMedia.querySelectorAll('video').forEach(video => {
+                video.pause();
+                video.removeAttribute('src');
+                video.load();  // releases the network connection and decoder
+            });
+            modalMedia.innerHTML = '';
+        }
+
+        function renderMedia(media, altText) {
+            unloadMedia();
+
+            if (media.length === 0) {
+                modalMedia.innerHTML =
+                    '<div class="story-track"><div class="story-slide story-placeholder">🐱</div></div>';
+                return;
+            }
+
+            const alt = escapeHtml(altText);
+            const slides = media.map((url, i) => {
+                const src = escapeHtml(url);
+                // Only the first slide autoplays; the others start when swiped to (see setActive).
+                return isVideo(url)
+                    ? `<div class="story-slide"><video class="story-image" src="${src}"${i === 0 ? ' autoplay' : ''} muted loop playsinline controls preload="${i === 0 ? 'auto' : 'metadata'}"></video></div>`
+                    : `<div class="story-slide"><img class="story-image" src="${src}" alt="${alt}"></div>`;
+            }).join('');
+
+            const dots = media.length > 1
+                ? `<div class="story-dots">${media.map((_, i) =>
+                    `<button class="story-dot${i === 0 ? ' active' : ''}" data-index="${i}" aria-label="Show item ${i + 1} of ${media.length}"></button>`
+                ).join('')}</div>`
+                : '';
+
+            modalMedia.innerHTML = `<div class="story-track">${slides}</div>${dots}`;
+            modalMedia.querySelectorAll('video').forEach(video => { video.muted = true; });
+
+            if (media.length > 1) setupCarousel();
+        }
+
+        function setupCarousel() {
+            const track = modalMedia.querySelector('.story-track');
+            const slides = Array.from(track.children);
+            const dots = Array.from(modalMedia.querySelectorAll('.story-dot'));
+            let active = 0;
+
+            function setActive(index) {
+                active = index;
+                dots.forEach((dot, i) => dot.classList.toggle('active', i === index));
+                slides.forEach((slide, i) => {
+                    const video = slide.querySelector('video');
+                    if (!video) return;
+                    if (i === index) video.play().catch(() => { });
+                    else video.pause();
+                });
+            }
+
+            // While a dot/tap-triggered scroll is animating, ignore the slides it passes over.
+            let target = null;
+
+            function goTo(index) {
+                target = index;
+                setActive(index);  // update dots and video playback immediately
+                track.scrollTo({ left: index * track.clientWidth, behavior: 'smooth' });
+            }
+
+            track.addEventListener('scroll', () => {
+                const index = Math.round(track.scrollLeft / Math.max(track.clientWidth, 1));
+                if (target !== null) {
+                    if (index === target) target = null;
+                    return;
+                }
+                if (index !== active && index >= 0 && index < slides.length) setActive(index);
+            });
+
+            // A user swipe interrupts a programmatic scroll: resume tracking.
+            ['touchstart', 'wheel', 'pointerdown'].forEach(type =>
+                track.addEventListener(type, () => { target = null; }, { passive: true }));
+
+            dots.forEach(dot => dot.addEventListener('click', () => goTo(Number(dot.dataset.index))));
+
+            // Tapping an image advances to the next item (videos keep taps for their controls).
+            track.addEventListener('click', event => {
+                if (event.target.tagName === 'IMG') goTo((active + 1) % slides.length);
+            });
+        }
+
+        // ---------- Config ----------
+
+        const API_BASE = 'http://127.0.0.1:8080';
+        const MAX_MEDIA_ITEMS = 10;
+        const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+        const UPLOAD_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.webm', '.mov', '.m4v'];
+        const MAX_FETCH_RADIUS_KM = 50;
+
+        // ---------- Toast ----------
+
+        let toastTimer = null;
+
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = `toast show ${type}`;
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.remove('show'), 3500);
+        }
+
+        // ---------- Cat markers (one per id) ----------
+
+        const markers = new Map();  // cat id -> { marker, cat, iconKey }
+
+        function iconKey(cat) {
+            return JSON.stringify([cat.media_urls, catStatus(cat), catUrgency(cat)]);
+        }
+
+        function makeCatIcon(cat) {
+            return L.divIcon({
+                className: 'custom-snap-icon',
+                html: buildMarkerElement(cat),
+                iconSize: [50, 50],
+                iconAnchor: [25, 25]
+            });
+        }
+
+        // Add a marker for a new cat, or update the existing one in place.
+        function upsertCat(cat) {
+            if (!cat || !cat.id || !Number.isFinite(cat.lat) || !Number.isFinite(cat.lon)) return null;
+
+            const existing = markers.get(cat.id);
+            if (existing) {
+                existing.cat = cat;
+                existing.marker.setLatLng([cat.lat, cat.lon]);
+                const key = iconKey(cat);
+                if (key !== existing.iconKey) {  // only rebuild the icon when what it shows changed
+                    existing.marker.setIcon(makeCatIcon(cat));
+                    existing.iconKey = key;
+                }
+                applyPinFilterTo(existing);
+                return existing.marker;
+            }
+
+            const entry = { cat, iconKey: iconKey(cat), marker: null };
+            entry.marker = L.marker([cat.lat, cat.lon], { icon: makeCatIcon(cat) }).addTo(map);
+            entry.marker.on('click', () => {
+                if (picking) return;  // map clicks are reserved for dropping the report pin
+                openStory(entry.cat);
+            });
+            markers.set(cat.id, entry);
+            applyPinFilterTo(entry);
+            return entry.marker;
+        }
+
+        // ---------- Story modal ----------
+
+        // Map center that puts the point midway between the top bar and the bottom sheet's top edge
+        // (the sheet covers the lower 75%), so the pin is not hidden behind the search bar.
+        function centerAbove(lat, lon, zoom) {
+            const height = map.getSize().y;
+            const topBar = document.querySelector('.top-bar').getBoundingClientRect().bottom;
+            const sheetTop = height * 0.25;
+            const targetY = sheetTop > topBar + 40 ? (topBar + sheetTop) / 2 : sheetTop / 2;
+            const point = map.project([lat, lon], zoom).add([0, height / 2 - targetY]);
+            return map.unproject(point, zoom);
+        }
+
+        let currentStoryId = null;  // id of the cat shown in the story modal
+
+        // Status-dependent parts of the story modal: badges and the actions that make sense next.
+        function renderStoryStatus(cat) {
+            const status = catStatus(cat), urgency = catUrgency(cat);
+            const statusBadge = document.getElementById('modalBadge');
+            statusBadge.className = `condition-badge status-${status}`;
+            statusBadge.textContent = STATUS_LABELS[status];
+            const urgencyBadge = document.getElementById('modalUrgency');
+            urgencyBadge.className = `condition-badge urgency-${urgency}`;
+            urgencyBadge.textContent = URGENCY_LABELS[urgency];
+
+            document.getElementById('startRescueBtn').hidden = status !== 'needs_help';
+            document.getElementById('markRescuedBtn').hidden = status === 'rescued';
+        }
+
+        function openStory(cat, { move = 'pan' } = {}) {
+            const description = cat.condition_description || "Maybe it's a 4-year-old female cat wandering around...";
+
+            currentStoryId = cat.id;
+            renderMedia(getMedia(cat), description);
+            document.getElementById('modalDesc').innerHTML = escapeHtml(description);
+            document.getElementById('statusUpdateError').textContent = '';
+            renderStoryStatus(cat);
+
+            const modalTime = document.getElementById('modalTime');
+            modalTime.dataset.ts = cat.created_at || '';
+            updateTimestamps(modalTime.parentElement);
+
+            document.getElementById('storyModal').classList.add('active');
+
+            // Keep the pin visible above the bottom sheet
+            if (move === 'fly') map.flyTo(centerAbove(cat.lat, cat.lon, 16), 16, { duration: 1.2 });
+            else if (move === 'pan') map.setView(centerAbove(cat.lat, cat.lon, 14), 14, { animate: true });
+        }
+
+        function closeModal() {
+            document.getElementById('storyModal').classList.remove('active');
+            unloadMedia();
+            currentStoryId = null;
+        }
+
+        function currentStoryCat() {
+            const entry = currentStoryId && markers.get(currentStoryId);
+            return entry ? entry.cat : null;
+        }
+
+        // ---------- Story actions: navigate, change status ----------
+
+        function navigateToCat() {
+            const cat = currentStoryCat();
+            if (!cat) return;
+            const destination = encodeURIComponent(`${cat.lat},${cat.lon}`);
+            window.open(`https://www.google.com/maps/dir/?api=1&destination=${destination}`, '_blank', 'noopener');
+        }
+
+        let statusUpdating = false;
+
+        async function updateStatus(newStatus, button) {
+            const cat = currentStoryCat();
+            if (!cat || statusUpdating) return;
+
+            const errorEl = document.getElementById('statusUpdateError');
+            const buttons = [document.getElementById('startRescueBtn'), document.getElementById('markRescuedBtn')];
+            const originalLabel = button.textContent;
+            errorEl.textContent = '';
+            statusUpdating = true;
+            buttons.forEach(b => { b.disabled = true; });
+            button.innerHTML = `<span class="spinner"></span>${escapeHtml(originalLabel)}`;
+
+            try {
+                const response = await fetch(`${API_BASE}/cats/${encodeURIComponent(cat.id)}/status`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: newStatus })
+                });
+                if (!response.ok) {
+                    errorEl.textContent = response.status === 404
+                        ? 'This report no longer exists on the server.'
+                        : `Could not update the status: ${await readErrorDetail(response)}`;
+                    return;
+                }
+
+                const updated = await response.json();
+                upsertCat(updated);  // marker ring follows the new status
+                if (currentStoryId === updated.id) renderStoryStatus(updated);
+                showToast(updated.status === 'rescued' ? 'Marked as rescued. Great work! 💚' : 'Rescue started 🚑');
+            } catch {
+                errorEl.textContent = `Could not reach the server at ${API_BASE}. Is the backend running?`;
+            } finally {
+                statusUpdating = false;
+                button.textContent = originalLabel;
+                buttons.forEach(b => { b.disabled = false; });
+            }
+        }
+
+        document.getElementById('navigateBtn').addEventListener('click', navigateToCat);
+        document.getElementById('startRescueBtn').addEventListener('click', event =>
+            updateStatus('in_progress', event.currentTarget));
+        document.getElementById('markRescuedBtn').addEventListener('click', event =>
+            updateStatus('rescued', event.currentTarget));
+
+        // ---------- Data: fetch the visible area ----------
+
+        let fetchController = null;
+        let fetchTimer = null;
+
+        // Center of the view, and the distance to its farthest corner, capped at 50 km.
+        function visibleQuery() {
+            const bounds = map.getBounds();
+            const center = map.getCenter();
+            const cornerKm = Math.max(
+                map.distance(center, bounds.getNorthEast()),
+                map.distance(center, bounds.getSouthWest())
+            ) / 1000;
+            const wrapped = center.wrap();
+            return {
+                lat: wrapped.lat,
+                lon: wrapped.lng,
+                radius_km: Math.min(Math.max(cornerKm, 0.1), MAX_FETCH_RADIUS_KM)
+            };
+        }
+
+        async function loadCats() {
+            // Abort an older request still running, so a slow response can't overwrite a newer one.
+            if (fetchController) fetchController.abort();
+            const controller = new AbortController();
+            fetchController = controller;
+
+            const q = visibleQuery();
+            const url = `${API_BASE}/cats/nearby?lat=${q.lat.toFixed(6)}&lon=${q.lon.toFixed(6)}&radius_km=${q.radius_km.toFixed(3)}`;
+            try {
+                const response = await fetch(url, { signal: controller.signal });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const cats = await response.json();
+                cats.forEach(upsertCat);
+            } catch (error) {
+                if (error.name === 'AbortError') return;
+                console.error('Error fetching cats:', error);
+                showToast('Could not load cats from the server.', 'error');
+            } finally {
+                if (fetchController === controller) fetchController = null;
+            }
+        }
+
+        map.on('moveend', () => {
+            clearTimeout(fetchTimer);
+            fetchTimer = setTimeout(loadCats, 400);
+        });
+
+        // ---------- Report drawer ----------
+
+        const reportDrawer = document.getElementById('reportDrawer');
+        const reportForm = document.getElementById('reportForm');
+        const reportFieldset = document.getElementById('reportFieldset');
+        const locateBtn = document.getElementById('locateBtn');
+        const locReadout = document.getElementById('locReadout');
+        const pickReadout = document.getElementById('pickReadout');
+        const pickDoneBtn = document.getElementById('pickDoneBtn');
+        const descInput = document.getElementById('descInput');
+        const descCounter = document.getElementById('descCounter');
+        const urgencySelect = document.getElementById('urgencySelect');
+        const statusSelect = document.getElementById('statusSelect');
+        const mediaUrlsInput = document.getElementById('mediaUrlsInput');
+        const fileInput = document.getElementById('fileInput');
+        const filePreviews = document.getElementById('filePreviews');
+        const submitBtn = document.getElementById('submitReportBtn');
+
+        const ERROR_INPUTS = {
+            location: null,
+            condition_description: descInput,
+            urgency: urgencySelect,
+            status: statusSelect,
+            media_urls: mediaUrlsInput,
+            files: fileInput,
+            form: null
+        };
+
+        let reportLocation = null;   // { lat, lon, accuracy }
+        let tempMarker = null;
+        let picking = false;
+        let pickAwaitingClick = false;
+        let pickPrevLocation = null;
+        let submitting = false;
+        let selectedFiles = [];      // { file, previewUrl, uploadedUrl }
+
+        const tempPinIcon = L.divIcon({
+            className: 'temp-pin-icon',
+            html: '<div class="temp-pin"></div>',
+            iconSize: [28, 28],
+            iconAnchor: [14, 14]
+        });
+
+        function setError(key, message) {
+            const el = document.getElementById(`err-${key}`);
+            if (el) el.textContent = message || '';
+            if (ERROR_INPUTS[key]) ERROR_INPUTS[key].classList.toggle('invalid', !!message);
+        }
+
+        function clearErrors() {
+            Object.keys(ERROR_INPUTS).forEach(key => setError(key, ''));
+        }
+
+        // Scroll only the drawer's form: scrollIntoView() would also scroll the page and shift the map UI.
+        function scrollToFirstError() {
+            const first = reportDrawer.querySelector('.field-error:not(:empty)');
+            if (!first) return;
+            const target = first.closest('.field') || first;
+            const top = target.getBoundingClientRect().top - reportForm.getBoundingClientRect().top + reportForm.scrollTop - 12;
+            reportForm.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        }
+
+        function updateSubmitState() {
+            submitBtn.disabled = !reportLocation || submitting;
+        }
+
+        // ----- Location -----
+
+        function renderLocation() {
+            if (reportLocation) {
+                const coords = `${reportLocation.lat.toFixed(5)}, ${reportLocation.lon.toFixed(5)}`;
+                const accuracy = reportLocation.accuracy ? ` (±${Math.round(reportLocation.accuracy)} m)` : '';
+                locReadout.textContent = `📍 ${coords}${accuracy}`;
+                pickReadout.textContent = coords;
+            } else {
+                locReadout.textContent = 'No location set';
+                pickReadout.textContent = 'No pin yet';
+            }
+            locReadout.classList.toggle('set', !!reportLocation);
+            pickDoneBtn.disabled = !reportLocation;
+            updateSubmitState();
+        }
+
+        function setReportLocation(latlng, { accuracy = null, moveMarker = true } = {}) {
+            const ll = L.latLng(latlng).wrap();  // keep lon in -180..180 even if the map has wrapped
+            reportLocation = { lat: ll.lat, lon: ll.lng, accuracy };
+
+            if (!tempMarker) {
+                tempMarker = L.marker(ll, { icon: tempPinIcon, draggable: true, autoPan: true, zIndexOffset: 1000 }).addTo(map);
+                tempMarker.on('drag dragend', () => setReportLocation(tempMarker.getLatLng(), { moveMarker: false }));
+            } else {
+                if (moveMarker) tempMarker.setLatLng(ll);
+                if (!map.hasLayer(tempMarker)) tempMarker.addTo(map);
+            }
+
+            setError('location', '');
+            renderLocation();
+        }
+
+        function clearReportLocation() {
+            reportLocation = null;
+            if (tempMarker) {
+                tempMarker.remove();
+                tempMarker = null;
+            }
+            renderLocation();
+        }
+
+        function useMyLocation() {
+            setError('location', '');
+            if (!('geolocation' in navigator)) {
+                setError('location', 'This browser does not support geolocation. Use "Pick on map" instead.');
+                return;
+            }
+
+            locateBtn.disabled = true;
+            locateBtn.textContent = 'Locating…';
+            const done = () => {
+                locateBtn.disabled = false;
+                locateBtn.textContent = '📍 Use my location';
+            };
+
+            navigator.geolocation.getCurrentPosition(
+                position => {
+                    done();
+                    const { latitude, longitude, accuracy } = position.coords;
+                    setReportLocation([latitude, longitude], { accuracy });
+                    map.setView([latitude, longitude], Math.max(map.getZoom(), 16));
+                },
+                error => {
+                    done();
+                    const messages = {
+                        1: 'Location access was denied. Allow location for this site in your browser settings, or use "Pick on map".',
+                        2: 'Your location is unavailable right now (no GPS or network fix). Try again, or use "Pick on map".',
+                        3: 'Finding your location took longer than 10 seconds. Try again, or use "Pick on map".'
+                    };
+                    setError('location', messages[error.code] || `Could not get your location: ${error.message}`);
+                },
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+            );
+        }
+
+        // ----- Pick on map -----
+
+        function startPick() {
+            picking = true;
+            pickAwaitingClick = true;
+            pickPrevLocation = reportLocation ? { ...reportLocation } : null;
+            reportDrawer.classList.remove('active');
+            document.body.classList.add('picking');
+            renderLocation();
+        }
+
+        function endPick() {
+            picking = false;
+            pickAwaitingClick = false;
+            document.body.classList.remove('picking');
+        }
+
+        function finishPick() {
+            endPick();
+            reportDrawer.classList.add('active');
+        }
+
+        function cancelPick() {
+            if (pickPrevLocation) {
+                setReportLocation([pickPrevLocation.lat, pickPrevLocation.lon], { accuracy: pickPrevLocation.accuracy });
+            } else {
+                clearReportLocation();
+            }
+            endPick();
+            reportDrawer.classList.add('active');
+        }
+
+        map.on('click', event => {
+            if (!picking || !pickAwaitingClick) return;
+            pickAwaitingClick = false;  // only the next click drops the pin; drag it to adjust
+            setReportLocation(event.latlng);
+        });
+
+        // ----- Description counter -----
+
+        function updateCounter() {
+            const length = descInput.value.length;
+            const trimmed = descInput.value.trim().length;
+            descCounter.textContent = `${length} / 1000`;
+            descCounter.classList.toggle('bad', length > 0 && trimmed < 3);
+            descCounter.classList.toggle('warn', length >= 900);
+            if (trimmed >= 3) setError('condition_description', '');
+        }
+
+        // ----- Files -----
+
+        function fileExtension(name) {
+            const match = /\.[^.]+$/.exec(name || '');
+            return match ? match[0].toLowerCase() : '';
+        }
+
+        function formatSize(bytes) {
+            return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+        }
+
+        function renderPreviews() {
+            filePreviews.replaceChildren();
+            selectedFiles.forEach((item, index) => {
+                const tile = document.createElement('div');
+                tile.className = 'preview';
+                tile.title = item.file.name;
+
+                const isVid = item.file.type.startsWith('video/') || isVideo(item.file.name);
+                const media = document.createElement(isVid ? 'video' : 'img');
+                media.src = item.previewUrl;
+                if (isVid) {
+                    media.muted = true;
+                    media.playsInline = true;
+                    media.preload = 'metadata';
+                } else {
+                    media.alt = item.file.name;
+                }
+
+                const badge = document.createElement('span');
+                badge.className = 'preview-badge';
+                badge.textContent = `${isVid ? '🎬 ' : ''}${formatSize(item.file.size)}`;
+
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'preview-remove';
+                remove.textContent = '✕';
+                remove.setAttribute('aria-label', `Remove ${item.file.name}`);
+                remove.addEventListener('click', () => {
+                    URL.revokeObjectURL(item.previewUrl);
+                    selectedFiles.splice(index, 1);
+                    setError('files', '');
+                    renderPreviews();
+                });
+
+                tile.append(media, badge, remove);
+                filePreviews.appendChild(tile);
+            });
+        }
+
+        function addFiles(fileList) {
+            const problems = [];
+            for (const file of fileList) {
+                if (!UPLOAD_EXTENSIONS.includes(fileExtension(file.name))) {
+                    problems.push(`${file.name}: unsupported type (allowed: ${UPLOAD_EXTENSIONS.join(' ')})`);
+                } else if (file.size > MAX_UPLOAD_BYTES) {
+                    problems.push(`${file.name}: larger than 50 MB`);
+                } else if (file.size === 0) {
+                    problems.push(`${file.name}: empty file`);
+                } else if (selectedFiles.length >= MAX_MEDIA_ITEMS) {
+                    problems.push(`${file.name}: skipped, ${MAX_MEDIA_ITEMS} items max`);
+                } else {
+                    selectedFiles.push({ file, previewUrl: URL.createObjectURL(file), uploadedUrl: null });
+                }
+            }
+            setError('files', problems.join('\n'));
+            renderPreviews();
+        }
+
+        // ----- Server helpers -----
+
+        class UploadError extends Error { }
+
+        async function readErrorDetail(response) {
+            try {
+                const data = await response.json();
+                if (typeof data.detail === 'string') return data.detail;
+                if (Array.isArray(data.detail)) return data.detail.map(d => d.msg).join('; ');
+            } catch { /* not JSON */ }
+            return `Server error (HTTP ${response.status})`;
+        }
+
+        async function uploadFile(file) {
+            const body = new FormData();
+            body.append('file', file, file.name);
+            let response;
+            try {
+                response = await fetch(`${API_BASE}/upload`, { method: 'POST', body });
+            } catch {
+                throw new UploadError(`Could not upload ${file.name}: the server at ${API_BASE} is unreachable.`);
+            }
+            if (!response.ok) throw new UploadError(`${file.name}: ${await readErrorDetail(response)}`);
+            const data = await response.json();
+            if (!safeMediaUrl(data.url)) throw new UploadError(`${file.name}: the server returned an invalid URL.`);
+            return data.url;
+        }
+
+        // Map FastAPI 422 details onto the form fields.
+        async function showServerErrors(response) {
+            let data = null;
+            try { data = await response.json(); } catch { /* not JSON */ }
+
+            if (response.status === 422 && Array.isArray(data?.detail)) {
+                const byField = {};
+                data.detail.forEach(d => {
+                    const field = Array.isArray(d.loc) ? d.loc[1] : undefined;
+                    let key = 'form';
+                    if (field === 'lat' || field === 'lon') key = 'location';
+                    else if (field in ERROR_INPUTS) key = field;
+                    const message = String(d.msg || 'Invalid value').replace(/^Value error, /, '');
+                    (byField[key] ||= []).push(key === 'form' && field ? `${field}: ${message}` : message);
+                });
+                Object.entries(byField).forEach(([key, messages]) => setError(key, messages.join('\n')));
+            } else {
+                const detail = typeof data?.detail === 'string' ? data.detail : `Server error (HTTP ${response.status})`;
+                setError('form', detail);
+            }
+            scrollToFirstError();
+        }
+
+        // ----- Submit -----
+
+        function setSubmitting(on, label = '') {
+            submitting = on;
+            reportFieldset.disabled = on;
+            submitBtn.classList.toggle('loading', on);
+            if (on) submitBtn.innerHTML = `<span class="spinner"></span>${escapeHtml(label)}`;
+            else submitBtn.textContent = 'Submit Report';
+            updateSubmitState();
+        }
+
+        function parseMediaUrls() {
+            return mediaUrlsInput.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        }
+
+        function validateReport(description, urls) {
+            let ok = true;
+            if (!reportLocation) {
+                setError('location', 'Set a location first.');
+                ok = false;
+            }
+            if (description.length < 3) {
+                setError('condition_description', 'Describe the cat in at least 3 characters.');
+                ok = false;
+            }
+            const badUrl = urls.find(url => !/^https?:\/\//i.test(url));
+            if (badUrl) {
+                setError('media_urls', `Each URL must start with http:// or https:// ("${badUrl}").`);
+                ok = false;
+            } else if (urls.length + selectedFiles.length > MAX_MEDIA_ITEMS) {
+                setError('media_urls', `At most ${MAX_MEDIA_ITEMS} media items in total (URLs + files); you have ${urls.length + selectedFiles.length}.`);
+                ok = false;
+            }
+            return ok;
+        }
+
+        async function submitReport(event) {
+            event.preventDefault();
+            if (submitting) return;
+            clearErrors();
+
+            const description = descInput.value.trim();
+            const urls = parseMediaUrls();
+            if (!validateReport(description, urls)) {
+                scrollToFirstError();
+                return;
+            }
+
+            setSubmitting(true, 'Submitting…');
+            try {
+                // Upload files first. URLs are remembered, so a retry after an error doesn't re-upload.
+                const uploaded = [];
+                for (let i = 0; i < selectedFiles.length; i++) {
+                    const item = selectedFiles[i];
+                    if (!item.uploadedUrl) {
+                        setSubmitting(true, `Uploading ${i + 1} of ${selectedFiles.length}…`);
+                        item.uploadedUrl = await uploadFile(item.file);
+                    }
+                    uploaded.push(item.uploadedUrl);
+                }
+
+                setSubmitting(true, 'Posting report…');
+                const response = await fetch(`${API_BASE}/cats/report`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        condition_description: description,
+                        media_urls: [...urls, ...uploaded],
+                        lat: reportLocation.lat,
+                        lon: reportLocation.lon,
+                        urgency: urgencySelect.value,
+                        status: statusSelect.value
+                    })
+                });
+
+                if (!response.ok) {
+                    await showServerErrors(response);
+                    return;
+                }
+
+                const cat = await response.json();
+                setSubmitting(false);
+                onReportSuccess(cat);
+            } catch (error) {
+                if (error instanceof UploadError) setError('files', error.message);
+                else setError('form', `Could not reach the server at ${API_BASE}. Is the backend running?`);
+                scrollToFirstError();
+            } finally {
+                if (submitting) setSubmitting(false);
+            }
+        }
+
+        function resetReportForm() {
+            reportForm.reset();
+            selectedFiles.forEach(item => URL.revokeObjectURL(item.previewUrl));
+            selectedFiles = [];
+            renderPreviews();
+            clearErrors();
+            clearReportLocation();
+            updateCounter();
+        }
+
+        function onReportSuccess(cat) {
+            // A new report should never be hidden by an active description filter.
+            if (pinFilter && !catMatchesFilter(cat, pinFilter)) clearSearch();
+            upsertCat(cat);
+            resetReportForm();  // also removes the temporary pin
+            reportDrawer.classList.remove('active');
+            openStory(cat, { move: 'fly' });
+            showToast('Report posted. Thank you! 🐾');
+        }
+
+        // ----- Open / close -----
+
+        function openReport() {
+            closeModal();
+            reportDrawer.classList.add('active');
+            if (tempMarker && !map.hasLayer(tempMarker)) tempMarker.addTo(map);
+        }
+
+        // Closing keeps the draft (text, files, location); the temporary pin is hidden until reopened.
+        function closeReport() {
+            if (submitting) return;
+            if (picking) endPick();
+            reportDrawer.classList.remove('active');
+            if (tempMarker) tempMarker.remove();
+        }
+
+        document.getElementById('reportBtn').addEventListener('click', openReport);
+        document.getElementById('reportCloseBtn').addEventListener('click', closeReport);
+        locateBtn.addEventListener('click', useMyLocation);
+        document.getElementById('pickBtn').addEventListener('click', startPick);
+        pickDoneBtn.addEventListener('click', finishPick);
+        document.getElementById('pickCancelBtn').addEventListener('click', cancelPick);
+        descInput.addEventListener('input', updateCounter);
+        mediaUrlsInput.addEventListener('input', () => setError('media_urls', ''));
+        fileInput.addEventListener('change', () => {
+            addFiles(fileInput.files);
+            fileInput.value = '';  // allow choosing the same file again after removing it
+        });
+        reportForm.addEventListener('submit', submitReport);
+
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            if (picking) cancelPick();
+            else if (reportDrawer.classList.contains('active')) closeReport();
+            else if (document.getElementById('storyModal').classList.contains('active')) closeModal();
+        });
+
+        // ---------- Search: Dhaka areas, or filter pins by description ----------
+
+        // Approximate neighbourhood centres.
+        const DHAKA_AREAS = [
+            { name: 'Uttara', lat: 23.8759, lon: 90.3795 },
+            { name: 'Banani', lat: 23.7937, lon: 90.4043 },
+            { name: 'Gulshan', lat: 23.7925, lon: 90.4150 },
+            { name: 'Dhanmondi', lat: 23.7461, lon: 90.3742 },
+            { name: 'Mohammadpur', lat: 23.7662, lon: 90.3589 },
+            { name: 'Mirpur', lat: 23.8069, lon: 90.3687 },
+            { name: 'Badda', lat: 23.7806, lon: 90.4265 },
+            { name: 'Motijheel', lat: 23.7330, lon: 90.4172 },
+            { name: 'Bashundhara', lat: 23.8150, lon: 90.4440 },
+            { name: 'Farmgate', lat: 23.7577, lon: 90.3897 },
+            { name: 'Old Dhaka', lat: 23.7104, lon: 90.4074 },
+            { name: 'Tejgaon', lat: 23.7639, lon: 90.3972 },
+            { name: 'Rampura', lat: 23.7614, lon: 90.4220 },
+            { name: 'Khilgaon', lat: 23.7516, lon: 90.4256 },
+            { name: 'Mohakhali', lat: 23.7779, lon: 90.4056 }
+        ];
+        const MAX_CAT_RESULTS = 8;
+
+        const searchBox = document.getElementById('searchBox');
+        const searchInput = document.getElementById('searchInput');
+        const searchClear = document.getElementById('searchClear');
+        const searchResults = document.getElementById('searchResults');
+
+        let pinFilter = '';      // normalized description filter; '' shows every pin
+        let searchOptions = [];  // [{ el, action }] for the rendered dropdown
+        let activeOption = -1;
+
+        function normalizeQuery(text) {
+            return String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        }
+
+        // Partial, case-insensitive: "ban" -> Banani, "mirpur 10" -> Mirpur. Prefix matches first.
+        function matchAreas(query) {
+            if (!query) return [];
+            return DHAKA_AREAS
+                .map(area => ({ area, key: normalizeQuery(area.name) }))
+                .filter(({ key }) => key.includes(query) || query.includes(key))
+                .sort((a, b) => (b.key.startsWith(query) - a.key.startsWith(query)) || a.key.localeCompare(b.key))
+                .map(({ area }) => area);
+        }
+
+        function catMatchesFilter(cat, query) {
+            return normalizeQuery(cat.condition_description).includes(query);
+        }
+
+        function applyPinFilterTo(entry) {
+            const show = !pinFilter || catMatchesFilter(entry.cat, pinFilter);
+            if (show && !map.hasLayer(entry.marker)) entry.marker.addTo(map);
+            else if (!show && map.hasLayer(entry.marker)) entry.marker.remove();
+        }
+
+        function setPinFilter(query) {
+            if (query === pinFilter) return;
+            pinFilter = query;
+            markers.forEach(applyPinFilterTo);
+        }
+
+        function setDropdownOpen(open) {
+            searchResults.hidden = !open;
+            searchInput.setAttribute('aria-expanded', String(open));
+            if (!open) {
+                activeOption = -1;
+                searchInput.removeAttribute('aria-activedescendant');
+            }
+        }
+
+        // items: [{ icon, label, meta, action }]; note: text shown above the items, or alone when empty.
+        function renderDropdown(items, note) {
+            searchResults.replaceChildren();
+            searchOptions = [];
+            activeOption = -1;
+            searchInput.removeAttribute('aria-activedescendant');
+
+            if (note) {
+                const noteEl = document.createElement('div');
+                noteEl.className = 'search-note';
+                noteEl.textContent = note;
+                searchResults.appendChild(noteEl);
+            }
+            items.forEach((item, index) => {
+                const el = document.createElement('div');
+                el.className = 'search-option';
+                el.id = `search-option-${index}`;
+                el.setAttribute('role', 'option');
+                el.setAttribute('aria-selected', 'false');
+                const icon = document.createElement('span');
+                icon.textContent = item.icon;
+                const label = document.createElement('span');
+                label.className = 'label';
+                label.textContent = item.label;
+                const meta = document.createElement('span');
+                meta.className = 'meta';
+                meta.textContent = item.meta;
+                el.append(icon, label, meta);
+                el.addEventListener('mousedown', event => event.preventDefault());  // keep focus in the input
+                el.addEventListener('click', item.action);
+                searchResults.appendChild(el);
+                searchOptions.push({ el, action: item.action });
+            });
+            setDropdownOpen(items.length > 0 || !!note);
+        }
+
+        function highlightOption(index) {
+            if (!searchOptions.length) return;
+            activeOption = (index + searchOptions.length) % searchOptions.length;
+            searchOptions.forEach(({ el }, i) => {
+                el.classList.toggle('active', i === activeOption);
+                el.setAttribute('aria-selected', String(i === activeOption));
+            });
+            const current = searchOptions[activeOption].el;
+            searchInput.setAttribute('aria-activedescendant', current.id);
+            // Scroll only the dropdown so the highlighted option stays visible.
+            if (current.offsetTop < searchResults.scrollTop) {
+                searchResults.scrollTop = current.offsetTop;
+            } else if (current.offsetTop + current.offsetHeight > searchResults.scrollTop + searchResults.clientHeight) {
+                searchResults.scrollTop = current.offsetTop + current.offsetHeight - searchResults.clientHeight;
+            }
+        }
+
+        function goToArea(area) {
+            searchInput.value = area.name;
+            searchClear.hidden = false;
+            setPinFilter('');
+            setDropdownOpen(false);
+            searchInput.blur();
+            closeModal();
+            map.flyTo([area.lat, area.lon], 15, { duration: 1.2 });
+        }
+
+        function selectCatResult(entry) {
+            setDropdownOpen(false);
+            searchInput.blur();
+            openStory(entry.cat);
+        }
+
+        function matchingEntries(query) {
+            const bounds = map.getBounds();
+            return [...markers.values()]
+                .filter(entry => catMatchesFilter(entry.cat, query))
+                .map(entry => ({ entry, inView: bounds.contains(entry.marker.getLatLng()) }))
+                .sort((a, b) => b.inView - a.inView);  // pins in view first
+        }
+
+        // Runs as the user types: area suggestions, or a description filter with matching cats listed.
+        function updateSearch() {
+            const raw = searchInput.value;
+            const query = normalizeQuery(raw);
+            searchClear.hidden = !raw;
+
+            if (!query) {
+                setPinFilter('');
+                setDropdownOpen(false);
+                return;
+            }
+
+            const areas = matchAreas(query);
+            if (areas.length) {
+                setPinFilter('');
+                renderDropdown(areas.map(area => ({
+                    icon: '📍', label: area.name, meta: 'Area', action: () => goToArea(area)
+                })));
+                return;
+            }
+
+            setPinFilter(query);
+            const matches = matchingEntries(query);
+            if (!matches.length) {
+                renderDropdown([], 'No cats match');
+                return;
+            }
+            const inView = matches.filter(m => m.inView).length;
+            const note = `${matches.length} ${matches.length === 1 ? 'cat matches' : 'cats match'}` +
+                (inView < matches.length ? ` (${inView} in view)` : '');
+            renderDropdown(matches.slice(0, MAX_CAT_RESULTS).map(({ entry }) => ({
+                icon: '🐱',
+                label: entry.cat.condition_description,
+                meta: STATUS_LABELS[catStatus(entry.cat)],
+                action: () => selectCatResult(entry)
+            })), note);
+        }
+
+        // Enter: choose the highlighted option, else the best area, else frame all matching pins.
+        function submitSearch() {
+            if (activeOption >= 0 && searchOptions[activeOption]) {
+                searchOptions[activeOption].action();
+                return;
+            }
+            const query = normalizeQuery(searchInput.value);
+            if (!query) return;
+            const areas = matchAreas(query);
+            if (areas.length) {
+                goToArea(areas[0]);
+                return;
+            }
+            updateSearch();
+            const matches = matchingEntries(query);
+            if (!matches.length) return;  // keep "No cats match" visible
+            setDropdownOpen(false);
+            searchInput.blur();
+            const bounds = L.latLngBounds(matches.map(m => m.entry.marker.getLatLng()));
+            map.flyToBounds(bounds.pad(0.3), { maxZoom: 16, duration: 1.0 });
+        }
+
+        function clearSearch() {
+            searchInput.value = '';
+            searchClear.hidden = true;
+            setPinFilter('');
+            setDropdownOpen(false);
+        }
+
+        searchInput.addEventListener('input', updateSearch);
+        searchInput.addEventListener('focus', () => { if (searchInput.value) updateSearch(); });
+        searchInput.addEventListener('keydown', event => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (searchResults.hidden) updateSearch();
+                highlightOption(activeOption + (event.key === 'ArrowDown' ? 1 : -1));
+            } else if (event.key === 'Enter') {
+                event.preventDefault();
+                submitSearch();
+            } else if (event.key === 'Escape' && !searchResults.hidden) {
+                event.preventDefault();
+                event.stopPropagation();  // don't also close an open modal or drawer
+                setDropdownOpen(false);
+            }
+        });
+        searchClear.addEventListener('click', () => {
+            clearSearch();
+            searchInput.focus();
+        });
+        document.addEventListener('pointerdown', event => {
+            if (!searchBox.contains(event.target)) setDropdownOpen(false);
+        });
+
+        // ---------- Live updates (WebSocket) ----------
+
+        const LIVE_URL = API_BASE.replace(/^http/i, 'ws') + '/ws/live';
+        const LIVE_MAX_DELAY_MS = 30000;
+        const liveIndicator = document.getElementById('liveIndicator');
+
+        let liveSocket = null;
+        let liveAttempts = 0;        // consecutive failed attempts, drives the backoff
+        let liveTimer = null;
+        let liveEverConnected = false;
+
+        function setLiveIndicator(connected, detail) {
+            liveIndicator.classList.toggle('connected', connected);
+            liveIndicator.title = detail;
+            liveIndicator.setAttribute('aria-label', connected ? 'Live updates connected' : 'Live updates disconnected');
+        }
+
+        // Refresh the open story modal if it shows this cat (media only when it changed, so videos keep playing).
+        function refreshOpenStory(cat, previous) {
+            if (currentStoryId !== cat.id) return;
+            const description = cat.condition_description || "Maybe it's a 4-year-old female cat wandering around...";
+            if (!previous || JSON.stringify(previous.media_urls) !== JSON.stringify(cat.media_urls)) {
+                renderMedia(getMedia(cat), description);
+            }
+            document.getElementById('modalDesc').innerHTML = escapeHtml(description);
+            const modalTime = document.getElementById('modalTime');
+            modalTime.dataset.ts = cat.created_at || '';
+            updateTimestamps(modalTime.parentElement);
+            renderStoryStatus(cat);
+        }
+
+        function applyLiveCat(type, cat) {
+            const previous = markers.has(cat.id) ? markers.get(cat.id).cat : null;
+            if (!upsertCat(cat)) return;
+            refreshOpenStory(cat, previous);
+            // Our own reports arrive here too; only announce ones we did not just submit.
+            if (type === 'cat_created' && !previous && !submitting) showToast('🐾 New stray reported');
+        }
+
+        function scheduleLiveReconnect() {
+            clearTimeout(liveTimer);
+            const ceiling = Math.min(LIVE_MAX_DELAY_MS, 1000 * 2 ** liveAttempts);
+            const delay = ceiling / 2 + Math.random() * (ceiling / 2);  // exponential backoff with jitter
+            liveAttempts++;
+            setLiveIndicator(false, `Disconnected, reconnecting in ${Math.ceil(delay / 1000)}s`);
+            liveTimer = setTimeout(connectLive, delay);
+        }
+
+        function connectLive() {
+            clearTimeout(liveTimer);
+            liveTimer = null;
+            if (liveSocket && liveSocket.readyState <= WebSocket.OPEN) return;  // CONNECTING or OPEN
+
+            let socket;
+            try {
+                socket = new WebSocket(LIVE_URL);
+            } catch {
+                scheduleLiveReconnect();
+                return;
+            }
+            liveSocket = socket;
+            setLiveIndicator(false, 'Connecting…');
+
+            socket.addEventListener('open', () => {
+                if (socket !== liveSocket) return;
+                liveAttempts = 0;
+                setLiveIndicator(true, 'Live: new reports and status changes appear instantly');
+                // After a drop, refetch the visible area to pick up anything missed while offline.
+                if (liveEverConnected) loadCats();
+                liveEverConnected = true;
+            });
+
+            socket.addEventListener('message', event => {
+                if (socket !== liveSocket) return;
+                let message;
+                try { message = JSON.parse(event.data); } catch { return; }
+                if ((message.type === 'cat_created' || message.type === 'cat_updated') && message.cat) {
+                    applyLiveCat(message.type, message.cat);
+                }
+            });
+
+            socket.addEventListener('close', () => {
+                if (socket !== liveSocket) return;
+                liveSocket = null;
+                scheduleLiveReconnect();
+            });
+        }
+
+        // Retry straight away when the network comes back or the tab is shown again.
+        function reconnectLiveNow() {
+            if (liveSocket) return;
+            liveAttempts = 0;
+            connectLive();
+        }
+        window.addEventListener('online', reconnectLiveNow);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') reconnectLiveNow();
+        });
+
+        // The app is a fixed full-screen map: if anything scrolls the document anyway
+        // (e.g. focus handling on mobile), put it back so the map and sheets stay in place.
+        window.addEventListener('scroll', () => {
+            if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+        }, { passive: true });
+
+        renderLocation();
+        loadCats();
+        connectLive();
+    </script>
+</body>
+
+</html>

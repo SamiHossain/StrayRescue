@@ -1,0 +1,21 @@
+# Virtual environments
+venv/
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+
+# Local data
+stray_cats.db
+*.db-journal
+uploads/
+
+# Secrets and local settings
+.env
+CLAUDE.md
+.claude/
+.vscode/
+
+# Logs
+*.log

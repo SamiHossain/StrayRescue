@@ -1,0 +1,15 @@
+services:
+  web:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      # SQLite file kept in a named volume so reports survive container rebuilds.
+      - DATABASE_URL=sqlite:////app/data/stray_cats.db
+    volumes:
+      - db_data:/app/data
+      - uploads:/app/uploads
+
+volumes:
+  db_data:
+  uploads:
